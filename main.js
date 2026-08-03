@@ -1025,6 +1025,34 @@ musicToggle.addEventListener('click', async () => {
   musicState.textContent = music.on ? 'ON' : 'OFF';
 });
 
+/* ═══════════════════════════════════════════════════════════
+   THE BGM PLAYS BY DEFAULT
+   Browsers block autoplay until the first user gesture, so music
+   is armed "ON" from the start and begins on the very first
+   interaction anywhere on the page (click, tap, key press, scroll).
+   If that first gesture is literally the music toggle button, its
+   own click handler is left to do the toggling instead.
+   ═══════════════════════════════════════════════════════════ */
+music.on = true;                          // default state: theme song ON
+musicToggle.setAttribute('aria-pressed', 'true');
+musicState.textContent = 'ON';
+
+const MUSIC_ARM_EVENTS = ['pointerdown', 'touchstart', 'keydown', 'wheel'];
+let musicArmed = false;
+async function armMusic(e) {
+  if (musicArmed) return;
+  musicArmed = true;
+  MUSIC_ARM_EVENTS.forEach(ev =>
+    window.removeEventListener(ev, armMusic, { capture: true })
+  );
+  // a direct first-click on the toggle runs its own handler instead
+  if (e && e.target && e.target.id === 'musicToggle') return;
+  if (music.on) await startMusic();
+}
+MUSIC_ARM_EVENTS.forEach(ev =>
+  window.addEventListener(ev, armMusic, { capture: true, passive: true })
+);
+
 /* ═════════════════════ resize ═════════════════════ */
 function resizeAll() {
   mainCtx = fitCanvas(mainCanvas);
