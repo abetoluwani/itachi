@@ -844,130 +844,19 @@ soundToggle.addEventListener('click', async () => {
 });
 
 /* ═══════════════════════════════════════════════════════════
-   BGM — an original theme, “鎮魂 / REQUIEM”
-   Slow koto-style plucks over a dark pad, in A minor.
-   Fully synthesised (no audio files), same AudioContext as thunder.
+   BGM — "itachi-theme.mp3"
    ═══════════════════════════════════════════════════════════ */
 const music = {
   on: false,
-  timer: null,
   ctx: null,
   bus: null,
-  delay: null,
-  nextTime: 0,
-  beat: 0,
-  BEAT: 60 / 52,                       // bpm 52 — one beat, in seconds
-  LOOP: 16,                            // loop length, in beats (4 bars)
-  // one chord per bar: Am — F — C — E (the E gives the dark pull)
-  chords: [
-    [45, 48, 52],  // Am: A2 C3 E3
-    [41, 45, 48],  // F : F2 A2 C3
-    [48, 52, 55],  // C : C3 E3 G3
-    [40, 44, 47],  // E : E2 G#2 B2
-  ],
-  // melody: [midi, beats, velocity] — 16 beats total, no rests
-  melody: [
-    [69, 2, 0.50], // A4
-    [67, 1, 0.34], // G4
-    [64, 1, 0.38], // E4
-    [65, 2, 0.46], // F4
-    [64, 1, 0.34], // E4
-    [62, 1, 0.34], // D4
-    [60, 2, 0.44], // C4
-    [64, 2, 0.42], // E4
-    [69, 2, 0.50], // A4
-    [68, 1, 0.36], // G#4 — the eerie leading tone
-    [57, 1, 0.40], // A3 — the phrase falls back to the root
-  ],
 };
 
-/* ── a real track wins over the synth: drop itachi-theme.mp3 (or senya.mp3 /
-   itachi.mp3) next to index.html and the page plays it instead. ── */
-const THEME_FILES = ['itachi-theme.mp3', 'senya.mp3', 'itachi.mp3'];
-let themeUrl = null;    // which file exists, once known
+const THEME_FILE = 'itachi-theme.mp3';
 let themeAudio = null;  // playing <audio> element, once created
-
-function probeThemeFiles() {
-  for (const f of THEME_FILES) {
-    const a = new Audio(f);
-    a.addEventListener(
-      'canplaythrough',
-      () => { if (!themeUrl) themeUrl = f; a.src = ''; },
-      { once: true }
-    );
-    a.addEventListener('error', () => { a.src = ''; }, { once: true });
-  }
-}
-probeThemeFiles();
 
 const musicToggle = document.getElementById('musicToggle');
 const musicState  = document.getElementById('musicState');
-
-function midiFreq(m) { return 440 * Math.pow(2, (m - 69) / 12); }
-
-function schedulePluck(midi, t, vel) {
-  const ctx = music.ctx;
-  const dur = 2.2;
-  const osc = ctx.createOscillator();
-  osc.type = 'triangle';
-  osc.frequency.value = midiFreq(midi);
-  const shimmer = ctx.createOscillator();
-  shimmer.type = 'sine';
-  shimmer.frequency.value = midiFreq(midi) * 2;   // quiet octave shimmer
-  const lp = ctx.createBiquadFilter();
-  lp.type = 'lowpass'; lp.frequency.value = 2600; lp.Q.value = 0.6;
-  const g = ctx.createGain();
-  g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(0.16 * vel, t + 0.012);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  osc.connect(lp); shimmer.connect(lp);
-  lp.connect(g);
-  g.connect(music.bus);
-  g.connect(music.delay);                          // echo into the dark
-  osc.start(t); shimmer.start(t);
-  osc.stop(t + dur + 0.1); shimmer.stop(t + dur + 0.1);
-}
-
-function schedulePad(barIdx, t) {
-  const ctx = music.ctx;
-  const chord = music.chords[barIdx % music.chords.length];
-  const dur = music.BEAT * 4 + 1.2;
-  for (const midi of chord) {
-    const osc = ctx.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.value = midiFreq(midi);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.05, t + music.BEAT * 1.6); // slow swell
-    g.gain.setValueAtTime(0.05, t + music.BEAT * 3.6);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);            // and fall
-    osc.connect(g); g.connect(music.bus);
-    osc.start(t); osc.stop(t + dur + 0.2);
-  }
-}
-
-function musicScheduler() {
-  const ctx = music.ctx;
-  if (!music.on || !ctx) return;
-  while (music.nextTime < ctx.currentTime + 1) {   // look ~1s ahead
-    const beat = music.beat % music.LOOP;
-    if (beat % 4 === 0) schedulePad(beat / 4, music.nextTime);
-    let b = 0;
-    for (const [midi, dur, vel] of music.melody) {
-      if (b === beat) schedulePluck(midi, music.nextTime, vel);
-      b += dur;
-    }
-    music.nextTime += music.BEAT;
-    music.beat++;
-  }
-}
-
-function startSynth() {
-  if (music.timer) return;
-  music.nextTime = music.ctx.currentTime + 0.08;
-  music.beat = 0;
-  music.timer = setInterval(musicScheduler, 200);
-}
 
 async function startMusic() {
   const ctx = initAudio();
@@ -978,24 +867,16 @@ async function startMusic() {
     music.bus = ctx.createGain();
     music.bus.gain.value = 0.0001;
     music.bus.connect(ctx.destination);
-    music.delay = ctx.createDelay(2);
-    music.delay.delayTime.value = 0.42;
-    const fb = ctx.createGain(); fb.gain.value = 0.34;      // feedback
-    const wet = ctx.createGain(); wet.gain.value = 0.5;     // echo level
-    music.delay.connect(fb); fb.connect(music.delay);
-    music.delay.connect(wet); wet.connect(music.bus);
   }
-  if (themeUrl) {
-    // the real track — route it through the bus so fades still work
-    if (!themeAudio) {
-      themeAudio = new Audio(themeUrl);
-      themeAudio.loop = true;
-      ctx.createMediaElementSource(themeAudio).connect(music.bus);
-    }
-    try { await themeAudio.play(); }
-    catch { themeUrl = null; themeAudio = null; startSynth(); }
-  } else {
-    startSynth();
+  if (!themeAudio) {
+    themeAudio = new Audio(THEME_FILE);
+    themeAudio.loop = true;
+    ctx.createMediaElementSource(themeAudio).connect(music.bus);
+  }
+  try {
+    await themeAudio.play();
+  } catch (err) {
+    console.warn('Audio playback failed:', err);
   }
   music.on = true;
   music.bus.gain.cancelScheduledValues(ctx.currentTime);
@@ -1006,7 +887,6 @@ async function startMusic() {
 function stopMusic() {
   if (!music.on) return;
   music.on = false;
-  clearInterval(music.timer);
   const ctx = music.ctx;
   if (ctx && music.bus) {
     music.bus.gain.cancelScheduledValues(ctx.currentTime);
