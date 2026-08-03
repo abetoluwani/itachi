@@ -845,90 +845,95 @@ soundToggle.addEventListener('click', async () => {
 
 /* ═══════════════════════════════════════════════════════════
    BGM — "itachi-theme.mp3"
+   Direct HTML5 Audio playback for maximum reliability across browsers.
    ═══════════════════════════════════════════════════════════ */
-const music = {
-  on: false,
-  ctx: null,
-  bus: null,
-};
-
+const music = { on: false };
 const THEME_FILE = 'itachi-theme.mp3';
-let themeAudio = null;  // playing <audio> element, once created
+let themeAudio = null;
+let fadeInterval = null;
 
 const musicToggle = document.getElementById('musicToggle');
 const musicState  = document.getElementById('musicState');
 
+function fadeAudio(targetVolume, durationMs, onComplete) {
+  if (!themeAudio) return;
+  if (fadeInterval) clearInterval(fadeInterval);
+  const startVolume = themeAudio.volume;
+  const startTime = Date.now();
+
+  fadeInterval = setInterval(() => {
+    const elapsed = Date.now() - startTime;
+    const progress = Math.min(1, elapsed / durationMs);
+    themeAudio.volume = startVolume + (targetVolume - startVolume) * progress;
+    if (progress >= 1) {
+      clearInterval(fadeInterval);
+      fadeInterval = null;
+      if (onComplete) onComplete();
+    }
+  }, 30);
+}
+
 async function startMusic() {
-  const ctx = initAudio();
-  if (!ctx) return;
-  music.ctx = ctx;
-  if (ctx.state === 'suspended') await ctx.resume();
-  if (!music.bus) {
-    music.bus = ctx.createGain();
-    music.bus.gain.value = 0.0001;
-    music.bus.connect(ctx.destination);
-  }
   if (!themeAudio) {
     themeAudio = new Audio(THEME_FILE);
     themeAudio.loop = true;
-    ctx.createMediaElementSource(themeAudio).connect(music.bus);
   }
+  themeAudio.volume = 0;
   try {
     await themeAudio.play();
+    music.on = true;
+    musicToggle.setAttribute('aria-pressed', 'true');
+    musicState.textContent = 'ON';
+    fadeAudio(1, 800);
   } catch (err) {
-    console.warn('Audio playback failed:', err);
+    console.warn('Audio playback waiting for user activation:', err);
+    music.on = false;
+    musicToggle.setAttribute('aria-pressed', 'false');
+    musicState.textContent = 'OFF';
   }
-  music.on = true;
-  music.bus.gain.cancelScheduledValues(ctx.currentTime);
-  music.bus.gain.setValueAtTime(Math.max(music.bus.gain.value, 0.0001), ctx.currentTime);
-  music.bus.gain.exponentialRampToValueAtTime(1, ctx.currentTime + 1.2);
 }
 
 function stopMusic() {
-  if (!music.on) return;
+  if (!themeAudio) return;
   music.on = false;
-  const ctx = music.ctx;
-  if (ctx && music.bus) {
-    music.bus.gain.cancelScheduledValues(ctx.currentTime);
-    music.bus.gain.setValueAtTime(Math.max(music.bus.gain.value, 0.0001), ctx.currentTime);
-    music.bus.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.6);
-    if (themeAudio && !themeAudio.paused) {
-      setTimeout(() => themeAudio.pause(), 650);   // let the fade land first
-    }
-  }
+  musicToggle.setAttribute('aria-pressed', 'false');
+  musicState.textContent = 'OFF';
+  fadeAudio(0, 500, () => {
+    themeAudio.pause();
+  });
 }
 
 musicToggle.addEventListener('click', async () => {
   if (music.on) stopMusic();
   else await startMusic();
-  musicToggle.setAttribute('aria-pressed', String(music.on));
-  musicState.textContent = music.on ? 'ON' : 'OFF';
 });
 
-/* ═══════════════════════════════════════════════════════════
-   THE BGM PLAYS BY DEFAULT
-   Browsers block autoplay until the first user gesture, so music
-   is armed "ON" from the start and begins on the very first
-   interaction anywhere on the page (click, tap, key press, scroll).
-   If that first gesture is literally the music toggle button, its
-   own click handler is left to do the toggling instead.
-   ═══════════════════════════════════════════════════════════ */
-music.on = true;                          // default state: theme song ON
-musicToggle.setAttribute('aria-pressed', 'true');
-musicState.textContent = 'ON';
+/* Arm music on valid user gestures (click/pointerdown/keydown/touchend).
+   Excludes 'wheel' because scroll events do not count as browser user activation. */
+const MUSIC_ARM_EVENTS = ['pointerdown', 'click', 'keydown', 'touchend'];
 
-const MUSIC_ARM_EVENTS = ['pointerdown', 'touchstart', 'keydown', 'wheel'];
-let musicArmed = false;
 async function armMusic(e) {
-  if (musicArmed) return;
-  musicArmed = true;
-  MUSIC_ARM_EVENTS.forEach(ev =>
-    window.removeEventListener(ev, armMusic, { capture: true })
-  );
-  // a direct first-click on the toggle runs its own handler instead
+  if (music.on && themeAudio && !themeAudio.paused) return;
   if (e && e.target && e.target.id === 'musicToggle') return;
-  if (music.on) await startMusic();
+
+  try {
+    if (!themeAudio) {
+      themeAudio = new Audio(THEME_FILE);
+      themeAudio.loop = true;
+    }
+    await themeAudio.play();
+    music.on = true;
+    musicToggle.setAttribute('aria-pressed', 'true');
+    musicState.textContent = 'ON';
+    themeAudio.volume = 1;
+    MUSIC_ARM_EVENTS.forEach(ev =>
+      window.removeEventListener(ev, armMusic, { capture: true })
+    );
+  } catch (err) {
+    // If playback fails (e.g. invalid gesture), keep listening until a valid user interaction occurs
+  }
 }
+
 MUSIC_ARM_EVENTS.forEach(ev =>
   window.addEventListener(ev, armMusic, { capture: true, passive: true })
 );
